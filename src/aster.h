@@ -2,8 +2,11 @@
 #define aster_h_
 
 #include <math.h>
+
+#define R_NO_REMAP
 #include <R.h>
 #include <Rinternals.h>
+#include <Rmath.h>
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -13,7 +16,6 @@
 int is_na(SEXP x);
 int is_missing(SEXP x);
 long ffact(int x, int n);
-long choose(int n, int k);
 int compare( const void *a, const void *b);
 int compare2(const void *a, const void *b);
 int equalArr(int *arr1, int *arr2, int narr);

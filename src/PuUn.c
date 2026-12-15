@@ -10,9 +10,9 @@
 void PuUn(double *uprob, double *uplog, int *n, int nu, int nn, double *lgam,
 	  double *lnum, double *res)
 {
-  int i, j, nmax, ncomb1, ncomb2, ncalc;
+  int i, j, nmax, ncalc;
+  double rlog, ncomb1, ncomb2;
   int *icalc;
-  double rlog;
 
   /* special cases */
   icalc = (int *) R_alloc(nn, sizeof(int));
@@ -47,11 +47,11 @@ void PuUn(double *uprob, double *uplog, int *n, int nu, int nn, double *lgam,
   }
   
   /* number of combinations */
-  ncomb1 = pow(2, nu);
+  ncomb1 = ldexp(1.0, nu);
   ncomb2 = 0;
   for (i = 0; i < nn; i++) {
     if (icalc[i]) {
-      ncomb2 += choose(n[i] - 1, nu - 1); 
+      ncomb2 += Rf_choose(n[i] - 1, nu - 1); 
     }
   }
 

@@ -37,6 +37,7 @@ int is_missing(SEXP x)
 }
 
 /* falling factorial */
+/*** out: used for choose() only
 long ffact(int x, int n)
 {
   int i;
@@ -47,8 +48,10 @@ long ffact(int x, int n)
   }
   return res;
 }
+***/
 
 /* binomial coefficient (n choose k) */
+/*** out
 long choose(int n, int k)
 {
   int dif;
@@ -59,6 +62,7 @@ long choose(int n, int k)
   res = ffact(n, k)/ffact(k, k - 1);
   return res;
 }
+***/
 
 /* for qsort() */
 /* increasing */
