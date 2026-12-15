@@ -15,7 +15,6 @@
 
 int is_na(SEXP x);
 int is_missing(SEXP x);
-long ffact(int x, int n);
 int compare( const void *a, const void *b);
 int compare2(const void *a, const void *b);
 int equalArr(int *arr1, int *arr2, int narr);
