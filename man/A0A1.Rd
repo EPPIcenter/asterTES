@@ -17,7 +17,9 @@ A0A1(
   iminor = c(1, 1),
   aflog = NULL,
   lgam = NULL,
-  lnum = NULL
+  lnum = NULL,
+  bcoef = NULL,
+  ld = NULL
 )
 }
 \arguments{
@@ -48,10 +50,14 @@ strain can be minor).}
 
 \item{lgam, lnum}{\code{lgamma(1:x)} and \code{log(1:x)} where \code{x} is
 large enough to accommodate \code{nx, ny}.}
+
+\item{bcoef}{binomial coefficients, a lower triangular matrix.}
+
+\item{ld}{leading dimension for \code{bcoef}.}
 }
 \value{
 A named list of length 2 containing:
-  * Recurrence classification (1 for recrudescence, 0 for no recrudescence);
+  * Recurrence classification (1 for recrudescence, 0 for no recrudescence, NA if there are any zero allele frequencies for present alleles);
   * \ifelse{html}{\out{log(A<sub>0</sub>), log(A<sub>1</sub>)}}{\eqn{log(A_0), log(A_1)}}
 }
 \description{

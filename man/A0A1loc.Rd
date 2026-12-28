@@ -18,7 +18,9 @@ A0A1loc(
   iminor = c(1, 1),
   plog = NULL,
   lgam = NULL,
-  lnum = NULL
+  lnum = NULL,
+  bcoef = NULL,
+  ld = NULL
 )
 }
 \arguments{
@@ -28,8 +30,7 @@ Vectors of unique indices corresponding to ordered probabilities in
 
 \item{nx, ny}{complexity of infection for D0 and DR samples.}
 
-\item{prob}{a vector of population allele frequencies (on a log scale) at a
-given locus.}
+\item{prob}{a vector of population allele frequencies at a given locus.}
 
 \item{pdetx, pdety}{detection probabilities for D0 and DR samples.}
 
@@ -48,6 +49,10 @@ strain can be minor).}
 
 \item{lgam, lnum}{\code{lgamma(1:x)} and \code{log(1:x)} where \code{x} is
 large enough to accommodate \code{nx, ny}.}
+
+\item{bcoef}{binomial coefficients, a lower triangular matrix.}
+
+\item{ld}{leading dimension for \code{bcoef}.}
 }
 \value{
 \ifelse{html}{\out{log(A<sub>0</sub>),

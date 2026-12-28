@@ -2,15 +2,21 @@
 % Please edit documentation in R/A0A1.R
 \name{PuUn}
 \alias{PuUn}
+\alias{Pugf}
 \alias{Puie}
 \alias{Pums}
-\title{\ifelse{html}{\out{P<sub>u</sub>(U, n)}}{\eqn{P_u(U, n}}}
+\alias{Pugf0}
+\title{\ifelse{html}{\out{P<sub>u</sub>(U, n)}}{\eqn{P_u(U, n)}}}
 \usage{
-PuUn(U, n, prob, plog = NULL, lgam = NULL, lnum = NULL)
+PuUn(U, n, prob, bcoef = NULL, ld = NULL)
 
-Puie(U, n, prob, plog = NULL)
+Pugf(U, n, prob, bcoef = NULL, ld = NULL)
+
+Puie(U, n, prob)
 
 Pums(U, n, prob, plog = NULL, lgam = NULL, lnum = NULL)
+
+Pugf0(U, n, prob, plog = NULL, lgam = NULL)
 }
 \arguments{
 \item{U}{a set of indices of unique alleles in a sample at a locus. The
@@ -18,8 +24,11 @@ indices should not be repeated.}
 
 \item{n}{a number of strains to which alleles are allocated.}
 
-\item{prob}{a vector of population allele frequencies (on a log scale) at a
-given locus.}
+\item{prob}{a vector of population allele frequencies at a given locus.}
+
+\item{bcoef}{binomial coefficients, a lower triangular matrix.}
+
+\item{ld}{leading dimension for \code{bcoef}.}
 
 \item{plog}{\code{log(prob)}.}
 
@@ -31,5 +40,8 @@ The value of the function.
 }
 \description{
 \code{Puie} uses an inclusion-exclusion approach, \code{Pums} uses multisets,
-and \code{PuUn} chooses a more approach based on the number of combinations.
+\code{Pugf0} uses a generating function approach, and \code{Pugf} is a
+scalable numerically stable version of \code{Pugf0} that uses a precalculated
+binomial coefficient table. \code{PuUn} uses \code{Pugf} after handling
+special cases.
 }

@@ -1,17 +1,17 @@
 Package: asterTES
 Type: Package
 Title: Recurrence classification and failure rate estimation of TES
-Version: 0.1.0
+Version: 1.0.0
 Authors@R: c(
     person(
       "Inna", "Gerlovina",
-      email = "inna.gerlovina@ucsf.edu",
+      email = "innager@berkeley.edu",
       role = c("aut", "cre"),
       comment = c(ORCID = "0000-0002-7772-7473")
     )
   )
-Maintainer: Inna Gerlovina <innager@berkeley.edu>
 Description: Performs statistical analysis of genotyping data from antimalarial therapeutic efficacy studies (TES). The package includes classification of recurrent infections, corresponding inference, and estimation of a failure rate. 
+    Gerlovina et al. (2026) <doi:10.1128/aac.01411-25>.
 License: MIT + file LICENSE
 Encoding: UTF-8
 LazyData: true
@@ -20,5 +20,7 @@ Suggests:
     rmarkdown
 VignetteBuilder: knitr
 Depends: 
-    R (>= 4.5.0)
+    R (>= 4.1.0)
 Config/roxygen2/version: 8.1.2
+URL: https://github.com/EPPIcenter/asterTES
+BugReports: https://github.com/EPPIcenter/asterTES/issues

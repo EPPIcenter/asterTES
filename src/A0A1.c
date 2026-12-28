@@ -9,17 +9,17 @@
 // pdetx, pdety: vectors of length nloc 
 SEXP A0A1(SEXP Rsmpx, SEXP Rsmpy, SEXP Rnx, SEXP Rny, SEXP Rafreq, SEXP Raflog,
 	  SEXP Rpdetx, SEXP Rpdety, SEXP Rrbg, SEXP Rpfalse, SEXP Riminor,
-	  SEXP Rlgam, SEXP Rlnum) 
+	  SEXP Rlgam, SEXP Rlnum, SEXP Rbcoef, SEXP Rld) 
 {
-  int nx, ny, nux, nuy, nuxy, nloc, clgam, clnum, caflog, nprob, nxloc, nyloc,
-    i, iloc, ix, iy, ii, nmax, topx, topy, na, nprotect;
+  int nx, ny, nux, nuy, nuxy, nloc, ld, clgam, clnum, caflog, cbcoef, cld,
+    nprob, nxloc, nyloc, i, iloc, ix, iy, ii, nmax, topx, topy, na, nprotect;
   int *smpx, *smpy, *ixy, *iyx, *iminor;
   double rbg, pfalse, ldenom, lnx1, lny1;
-  double *prob, *plog, *pdetx, *pdety, *lgam, *lnum, *a0a1, *uprobx, *uproby,
-    *uprobxy, *uplogx, *uplogy, *a0, *a1, *a0a1loc;
+  double *prob, *plog, *pdetx, *pdety, *lgam, *lnum, *bcoef, *a0a1, *uprobx,
+    *uproby, *uprobxy, *uplogx, *uplogy, *a0, *a1, *a0a1loc;
   void (*A0A1fun)(double *, double *, double *, double *, double *, int, int,
 		  int, int, int, int *, int *, double, double, double, double,
-		  double *, double *, double *);
+		  double *, double *, double *, int, double *);
   SEXP Rafloc, Raflogloc, Rxloc, Ryloc, Ra0a1;
 
   // length of pdet is checked in R (error if not 1 or nloc)
@@ -41,16 +41,18 @@ SEXP A0A1(SEXP Rsmpx, SEXP Rsmpy, SEXP Rnx, SEXP Rny, SEXP Rafreq, SEXP Raflog,
   iminor = INTEGER(Riminor);
   nloc   = Rf_length(Rafreq);
 
-  /* check if lgam, lnum, aflog need to be calculated */
+  /* check if lgam, lnum, aflog, bcoef need to be calculated */
   clgam  = is_missing(Rlgam);
   clnum  = is_missing(Rlnum);
   caflog = is_missing(Raflog);
+  cbcoef = is_missing(Rbcoef);
+  cld    = is_missing(Rld);
 
   Ra0a1 = PROTECT(Rf_allocVector(REALSXP, 2)); nprotect++;
   a0a1  = REAL(Ra0a1);
 
-  /* calculate lgam, lnum if not provided */
-  if (clgam || clnum) {
+  /* calculate nmax if lgam, lnum, bcoef are not provided */
+  if (clgam || clnum || cbcoef || cld) {
     nmax = (nx > ny) ? nx : ny;
     // to account for potential fp: nmax bounded by max(nx, ny, nprob)
     for (iloc = 0; iloc < nloc; iloc++) {
@@ -58,7 +60,10 @@ SEXP A0A1(SEXP Rsmpx, SEXP Rsmpy, SEXP Rnx, SEXP Rny, SEXP Rafreq, SEXP Raflog,
       nmax = nmax > nprob ? nmax : nprob;
     }
     nmax++;
+  }
 
+  /* calculate lgam, lnum if not provided */
+  if (clgam || clnum) {
     Rlgam = PROTECT(Rf_allocVector(REALSXP, nmax)); nprotect++;
     Rlnum = PROTECT(Rf_allocVector(REALSXP, nmax)); nprotect++;
     lgam = REAL(Rlgam);
@@ -72,7 +77,20 @@ SEXP A0A1(SEXP Rsmpx, SEXP Rsmpy, SEXP Rnx, SEXP Rny, SEXP Rafreq, SEXP Raflog,
     Rlnum = PROTECT(Rf_coerceVector(Rlnum, REALSXP)); nprotect++;
     lgam = REAL(Rlgam);
     lnum = REAL(Rlnum);
-  }    
+  }
+
+  /* calculate bcoef if not provided or ld is missing */
+  if (cbcoef || cld) {
+    ld = nmax;
+    Rbcoef = PROTECT(Rf_allocVector(REALSXP, ld*ld)); nprotect++;
+    bcoef = REAL(Rbcoef);    
+    pascal(ld, bcoef);
+  } else {
+    Rbcoef = PROTECT(Rf_coerceVector(Rbcoef, REALSXP)); nprotect++;
+    Rld    = PROTECT(Rf_coerceVector(Rld,    INTSXP));  nprotect++;    
+    bcoef = REAL(Rbcoef);
+    ld    = INTEGER(Rld)[0];
+  }
 
   topx = iminor[0] == 1 || nx == 1;
   topy = iminor[1] == 1 || ny == 1;
@@ -187,13 +205,25 @@ SEXP A0A1(SEXP Rsmpx, SEXP Rsmpy, SEXP Rnx, SEXP Rny, SEXP Rafreq, SEXP Raflog,
       }
     }
 
+    /* check if any of uprob are 0 */
+    if (checkp0(uprobx, nux) || checkp0(uproby, nuy)) {
+      a0a1[0] = NA_REAL;
+      a0a1[1] = NA_REAL;
+      Rf_warning("zeros in prob");    
+      UNPROTECT(nprotect);
+      return Ra0a1;
+    }    
+
     /* update nx, ny (potential fp) */ 
     nxloc = (nx >= nux) ? nx : nux;    
     nyloc = (ny >= nuy) ? ny : nuy;
+    if (ld <= nxloc || ld <= nyloc) {
+      Rf_error("ld is too small");
+    }
 
     A0A1fun(uprobx, uplogx, uproby, uplogy, uprobxy, nxloc, nyloc,
 	    nux, nuy, nuxy, ixy, iyx, pdetx[iloc], pdety[iloc], rbg,
-	    pfalse, lgam, lnum, a0a1loc);
+	    pfalse, lgam, lnum, bcoef, ld, a0a1loc);
     for (i = 0; i < na; i++) {
       a0[i] += a0a1loc[i];
       a1[i] += a0a1loc[na + i];

@@ -93,6 +93,10 @@ double LSE(double *x, int nx)
   for (i = 1; i < nx; i++) {
     a = x[i] > a ? x[i] : a;
   }
+  
+  if (a == R_NegInf) {     // all terms are 0 on the regular scale
+    return a;
+  }
 
   sum = 0;
   for (i = 0; i < nx; i++) {
@@ -102,3 +106,51 @@ double LSE(double *x, int nx)
   return a + log(sum);
 }
 
+/* Binomial coefficients using Pascal triangle */
+/* column-major, lower triangular matrix, start n = 0, k = 0, ld = nmax + 1 */
+void pascal(int ld, double *bcoef)
+{
+  int i, n, k;
+  for (i = 0; i < ld*ld; i++) {
+    bcoef[i] = 0;
+  }
+
+  for (n = 0; n < ld; n++) {
+    bcoef[n] = 1;                   // k = 0
+    for (k = 1; k <= n; k++) {  
+      bcoef[k*ld + n] = bcoef[(k - 1)*ld + n - 1] + bcoef[k*ld + n - 1];
+    }
+  }
+}
+
+/* min(uprob)/max(uprob); assumes no zeros in uprob */
+// rm if not needed
+double rminmax(double *uprob, int nu)
+{
+  int i;
+  double pmin, pmax;
+
+  pmin = uprob[0];
+  pmax = uprob[0];
+  for (i = 0; i < nu; i++) {
+    if (uprob[i] < pmin) pmin = uprob[i];
+    if (uprob[i] > pmax) pmax = uprob[i];
+  }
+  return pmin/pmax;
+}
+
+/* check if any uprob are 0; 1 means zeros are present */
+int checkp0(double *uprob, int nu)
+{
+  int i;
+
+  for (i = 0; i < nu; i++) {
+    if (uprob[i] == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+	
+      
+  

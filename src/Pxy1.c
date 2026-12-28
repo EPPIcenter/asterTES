@@ -12,8 +12,7 @@
 
 double Pxy1(double *uprobx, double *uproby, double *uplogx, double *uplogy,
 	    double *uprobxy, int nx, int ny, int nux, int nuy, int nuxy,
-	    int *ixy, int *iyx, double pux1, double puy1,
-	    double *lgam, double *lnum)
+	    int *ixy, int *iyx, double pux1, double puy1, double *bcoef, int ld)
 {
   // no shared alleles (can be done outside, but here for now - for generality)
   if (nuxy == 0) {  
@@ -52,8 +51,8 @@ double Pxy1(double *uprobx, double *uproby, double *uplogx, double *uplogy,
 	iy++;
       }
     }
-    PuUn(uprobx1, uplogx1, &nx1, nux - 1, 1, lgam, lnum, &puxc);
-    PuUn(uproby1, uplogy1, &ny1, nuy - 1, 1, lgam, lnum, &puyc);
+    PuUn(uprobx1, &nx1, nux - 1, 1, bcoef, ld, &puxc);
+    PuUn(uproby1, &ny1, nuy - 1, 1, bcoef, ld, &puyc);
     pxy1 += uprobxy[i]*(pux1 + puxc)*(puy1 + puyc);
   }
   
@@ -67,14 +66,14 @@ double Pxy1(double *uprobx, double *uproby, double *uplogx, double *uplogy,
 /******************************************************************************/
 
 SEXP Pxy1R(SEXP Rux, SEXP Ruy, SEXP Rnx, SEXP Rny, SEXP Rprob, SEXP Rplog,
-	      SEXP Rlgam, SEXP Rlnum)
+	      SEXP Rbcoef, SEXP Rld)
 {
-  int nx, ny, nx1, ny1, nux, nuy, nuxy, clgam, clnum, cplog, i, j, ix, iy, ii,
-    nmax, nprotect;
+  int nx, ny, nx1, ny1, nux, nuy, nuxy, ld, cbcoef, cld, cplog, i, j, ix, iy,
+    ii, nmax, nprotect;
   int *ux, *uy, *ux1, *uy1, *ixy, *iyx;
   double pux1, puy1, puxc, puyc;      // complement (set difference U\a)  
   double *prob, *plog, *uprobx, *uproby, *uplogx, *uplogy, *uprobxy,
-    *uprobx1, *uproby1, *uplogx1, *uplogy1, *lgam, *lnum, *pxy1;
+    *uprobx1, *uproby1, *uplogx1, *uplogy1, *bcoef, *pxy1;
   SEXP Rpxy1;
 
   nprotect = 0;
@@ -119,10 +118,10 @@ SEXP Pxy1R(SEXP Rux, SEXP Ruy, SEXP Rnx, SEXP Rny, SEXP Rprob, SEXP Rplog,
   ux = (int *) R_alloc(nux, sizeof(int));
   uy = (int *) R_alloc(nuy, sizeof(int));  
 
-  /* check if lgam, lnum, aflog need to be calculated */
-  clgam = is_missing(Rlgam);
-  clnum = is_missing(Rlnum);
-  cplog = is_missing(Rplog);
+  /* check if bcoef, aflog need to be calculated */
+  cbcoef = is_missing(Rbcoef);
+  cld    = is_missing(Rld);
+  cplog  = is_missing(Rplog);
 
   /* 0-based ux, uy */
   for (i = 0; i < nux; i++) {
@@ -132,29 +131,21 @@ SEXP Pxy1R(SEXP Rux, SEXP Ruy, SEXP Rnx, SEXP Rny, SEXP Rprob, SEXP Rplog,
     uy[i] = uy1[i] - 1;
   }
 
-  /* calculate lgam, lnum, plog if not provided */
-  if (clgam || clnum) {
-    nmax = ((nx > ny) ? nx : ny) + 1;
-  }
-  if (clgam) {
-    Rlgam = PROTECT(Rf_allocVector(REALSXP, nmax)); nprotect++;
-    lgam = REAL(Rlgam);
-    for (i = 0; i < nmax; i++) {
-      lgam[i] = lgamma(i + 1);
-    }
+  /* calculate bcoef, plog if not provided */
+  nmax = ((nx > ny) ? nx : ny) + 1;  
+  if (cbcoef || cld) {
+    ld   = nmax;
+    Rbcoef = PROTECT(Rf_allocVector(REALSXP, ld*ld)); nprotect++;
+    bcoef = REAL(Rbcoef);    
+    pascal(ld, bcoef);
   } else {
-    Rlgam = PROTECT(Rf_coerceVector(Rlgam, REALSXP)); nprotect++;
-    lgam = REAL(Rlgam);
-  }
-  if (clnum) {
-    Rlnum = PROTECT(Rf_allocVector(REALSXP, nmax)); nprotect++;
-    lnum = REAL(Rlnum);
-    for (i = 0; i < nmax; i++) {
-      lnum[i] = log(i + 1);
+    Rbcoef = PROTECT(Rf_coerceVector(Rbcoef, REALSXP)); nprotect++;
+    Rld    = PROTECT(Rf_coerceVector(Rld,    INTSXP));  nprotect++;    
+    bcoef = REAL(Rbcoef);
+    ld    = INTEGER(Rld)[0];
+    if (ld < nmax) {               // nmax = max(nx, ny) + 1
+      Rf_error("ld is too small");
     }
-  } else {
-    Rlnum = PROTECT(Rf_coerceVector(Rlnum, REALSXP)); nprotect++;
-    lnum = REAL(Rlnum);
   }
 
   if (!cplog) {
@@ -202,11 +193,19 @@ SEXP Pxy1R(SEXP Rux, SEXP Ruy, SEXP Rnx, SEXP Rny, SEXP Rprob, SEXP Rplog,
     }
   }
 
+  /* check if any of uprob are 0 */
+  if (checkp0(uprobx, nux) || checkp0(uproby, nuy)) {
+    pxy1[0] = 0;
+    Rf_warning("zeros in prob");    
+    UNPROTECT(nprotect);
+    return Rpxy1;
+  }
+  
   nx1 = nx - 1;
   ny1 = ny - 1;
 
-  PuUn(uprobx, uplogx, &nx1, nux, 1, lgam, lnum, &pux1);
-  PuUn(uproby, uplogy, &ny1, nuy, 1, lgam, lnum, &puy1);
+  PuUn(uprobx, &nx1, nux, 1, bcoef, ld, &pux1);
+  PuUn(uproby, &ny1, nuy, 1, bcoef, ld, &puy1);
   
   pxy1[0] = 0;
   for (i = 0; i < nuxy; i++) {
@@ -227,8 +226,8 @@ SEXP Pxy1R(SEXP Rux, SEXP Ruy, SEXP Rnx, SEXP Rny, SEXP Rprob, SEXP Rplog,
 	iy++;
       }
     }
-    PuUn(uprobx1, uplogx1, &nx1, nux - 1, 1, lgam, lnum, &puxc);
-    PuUn(uproby1, uplogy1, &ny1, nuy - 1, 1, lgam, lnum, &puyc);
+    PuUn(uprobx1, &nx1, nux - 1, 1, bcoef, ld, &puxc);
+    PuUn(uproby1, &ny1, nuy - 1, 1, bcoef, ld, &puyc);
     pxy1[0] += uprobxy[i]*(pux1 + puxc)*(puy1 + puyc);
   }
 

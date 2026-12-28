@@ -5,7 +5,7 @@
 \title{\ifelse{html}{\out{P<sub>xy</sub><sup>(1)</sup>(U<sub>x</sub>, U<sub>y</sub>,
 n<sub>x</sub>, n<sub>y</sub>)}}{\eqn{P_{xy}^{(1)}(U_x, U_y, n_x, n_y)}}}
 \usage{
-Pxy1(Ux, Uy, nx, ny, prob, plog = NULL, lgam = NULL, lnum = NULL)
+Pxy1(Ux, Uy, nx, ny, prob, plog = NULL, bcoef = NULL, ld = NULL)
 }
 \arguments{
 \item{Ux, Uy}{sets of unique alleles for D0 and DR samples at a given locus.
@@ -14,13 +14,13 @@ Vectors of unique indices corresponding to ordered probabilities in
 
 \item{nx, ny}{complexity of infection for D0 and DR samples.}
 
-\item{prob}{a vector of population allele frequencies (on a log scale) at a
-given locus.}
+\item{prob}{a vector of population allele frequencies at a given locus.}
 
 \item{plog}{\code{log(prob)}.}
 
-\item{lgam, lnum}{\code{lgamma(1:x)} and \code{log(1:x)} where \code{x} is
-large enough to accommodate \code{nx, ny}.}
+\item{bcoef}{binomial coefficients, a lower triangular matrix.}
+
+\item{ld}{leading dimension for \code{bcoef}.}
 }
 \value{
 A value of the function.

@@ -3,16 +3,16 @@
 /******************************************************************************/
 /*                                                                            */
 /*                             Pu(U, n) wrapper                               */
-/*                calculate ncomb, decide which method to use                 */
+/*          special cases, then Pugf (with potential rule for Puie)           */
 /*                                                                            */
 /******************************************************************************/
 
-void PuUn(double *uprob, double *uplog, int *n, int nu, int nn, double *lgam,
-	  double *lnum, double *res)
+void PuUn(double *uprob, int *n, int nu, int nn, double *bcoef, int ld,
+	  double *res)
 {
   int i, j, nmax, ncalc;
-  double rlog, ncomb1, ncomb2;
   int *icalc;
+  double psum, pmax, prat;
 
   /* special cases */
   icalc = (int *) R_alloc(nn, sizeof(int));
@@ -23,16 +23,28 @@ void PuUn(double *uprob, double *uplog, int *n, int nu, int nn, double *lgam,
       res[  i] = 0;
       icalc[i] = 0;
     } else if (n[i] == nu) {
-      rlog = 0;
+      res[i] = 1;
       for (j = 0; j < nu; j++) {
-	rlog += uplog[j];
+	res[i] *= uprob[j]*(j + 1);
       }
-      rlog += lgam[nu];
-      res[  i] = exp(rlog);
+      icalc[i] = 0;
+    } else if (n[i] == nu + 1) {
+      psum = 0;
+      res[i] = 1;
+      for (j = 0; j < nu; j++) {
+	psum   += uprob[j];
+	res[i] *= uprob[j]*(j + 1);
+      }
+      res[i] *= psum*n[i]/2;
       icalc[i] = 0;
     } else if (nu == 1) {
-      rlog = (*uplog)*n[i];
-      res[  i] = exp(rlog);
+      res[i] = pow(uprob[0], n[i]);
+      icalc[i] = 0;
+    } else if (nu == 2) {
+      /* (p1 + p2)^n - p1^n - p2^n, p1 >= p2, without cancellation */
+      pmax = MAX(uprob[0], uprob[1]);
+      prat = MIN(uprob[0], uprob[1])/pmax;
+      res[i] = pow(pmax, n[i])*(expm1(n[i]*log1p(prat)) - pow(prat, n[i]));
       icalc[i] = 0;
     } else if (nu == 0) {  // exception: nu == 0 && n == 0; above 
       res[  i] = 0;
@@ -46,43 +58,28 @@ void PuUn(double *uprob, double *uplog, int *n, int nu, int nn, double *lgam,
     return;
   }
   
-  /* number of combinations */
-  ncomb1 = ldexp(1.0, nu);
-  ncomb2 = 0;
+  nmax = 0;
   for (i = 0; i < nn; i++) {
-    if (icalc[i]) {
-      ncomb2 += Rf_choose(n[i] - 1, nu - 1); 
+    if (icalc[i] && nmax < n[i]) {
+      nmax = n[i];
     }
   }
 
-  /* choose an algorithm */
- if ((ncomb1*2 < ncomb2) && (nn <= 2)) {
-   Puie(uprob, n, nu, nn, icalc, res);
-    /*
-  } else if (ncomb1*3 < ncomb2) {
-    Puie(u, n, prob, nu, nn, icalc, res);
-    */
-  } else {
-    nmax = 0;
-    for (i = 0; i < nn; i++) {
-      if (icalc[i]) {
-	if (nmax < n[i]) {
-	  nmax = n[i];
-	}
-      }
-    }
-    Pums(uplog, n, nu, nn, nmax, lgam, lnum, icalc, res);
-    //    Pums2(uplog, n, nu, nn, nmax, lgam, lnum, icalc, res);    
-  }
+  Pugf(uprob, n, nu, nn, nmax, bcoef, ld, icalc, res);  
 
+  /* simple condition to potentially include later */
   /*
-# The rule:
-#   1. number of combinations (ncomb)
-#   2. nn (note will change ncomb for Pums, but not Puie; makes a big impact)
-#   3. take into acct Pums is a little faster per combination
-# when Pums 2x of Puie, comparable for n - 0:1, 
-#                       Puie faster for n, 
-#                       Pums faster for n - 0:2 (seems to hold for other combs)
+  int nmin = nmax;
+  for (i = 0; i < nn; i++) {
+    if (icalc[i] && nmin > n[i]) {
+      nmin = n[i];
+    }
+  }
+  if (nu <= 7 && nmin >= 5*(nu - 2) && rminmax(uprob, nu) > 0.001) {
+    Puie(uprob, n, nu, nn, icalc, res);
+  } else {
+    Pugf(uprob, n, nu, nn, nmax, bcoef, ld, icalc, res);
+  }
   */
 }
 
@@ -312,15 +309,151 @@ void Pums2(double *uplog, int *n, int nu, int nn, int nmax,
 
 /******************************************************************************/
 /*                                                                            */
+/*                   Pu(U, n) using a generating function                     */
+/*         n is an int vector (to be used in Pxy() etc), sort upfront         */
+/*          original afreq (pi) not changed, subsetted (afreq[U])             */
+/*                                                                            */
+/******************************************************************************/
+
+// Original straightforward GF version, multiplied by n! at the end
+// log scale
+void Pugf0(double *uplog, int *n, int nu, int nn, int nmax, double *lgam,
+	   int *icalc, double *res)
+{
+  int b, i, j, jj, k;
+  double sump;
+  double *apow, *aold, *anew, *atmp;
+
+  b = nmax - nu + 1; 
+  apow = (double *) R_alloc(b, sizeof(double));
+  aold = (double *) R_alloc(b, sizeof(double));  
+  anew = (double *) R_alloc(b, sizeof(double));
+
+  // starts with pow 1
+  for (j = 0; j < b; j++) {
+    anew[j] = uplog[0]*(j + 1) - lgam[j + 1];
+  }
+  
+  for (i = 1; i < nu - 1; i++) {
+    atmp = aold;
+    aold = anew;
+    anew = atmp;
+    for (j = 0; j < b; j++) {
+      apow[j] = uplog[i]*(j + 1) - lgam[j + 1];
+    }
+    for (j = 0; j < b; j++) {  
+      sump = 0;      
+      for (jj = 0; jj <= j; jj++) {  
+	sump += exp(apow[jj] + aold[j - jj]);
+      }
+      anew[j] = log(sump);
+    }
+  }
+
+  for (j = 0; j < b; j++) {
+    apow[j] = uplog[nu - 1]*(j + 1) - lgam[j + 1];
+  }
+  
+  for (k = 0; k < nn; k++) {
+    if (icalc[k]) {
+      j = n[k] - nu;
+      sump = 0;      
+      for (jj = 0; jj <= j; jj++) {  
+	sump += exp(apow[jj] + anew[j - jj]);
+      }
+      res[k] = exp(log(sump) + lgam[n[k]]);
+    }
+  }
+}
+
+// Numerically stable version with precalculated binomial coefficients,
+// uprob scaled, carrying power of 2
+// bcoef starts with n = 0, k = 0
+void Pugf(double *uprob, int *n, int nu, int nn, int nmax, double *bcoef,
+	  int ld, int *icalc, double *res)
+{
+  int b, i, j, jj, k, jmat, e, emax;
+  double psum, sump, psc, rmax;
+  double *apow, *aold, *anew, *atmp;
+
+  b = nmax - nu + 1;
+  apow = (double *) R_alloc(b, sizeof(double));
+  aold = (double *) R_alloc(b, sizeof(double));  
+  anew = (double *) R_alloc(b, sizeof(double));
+
+  psum = 0;
+  for (i = 0; i < nu; i++) {
+    psum += uprob[i];
+  }
+
+  /* first row */
+  psc = uprob[0]/psum;               // scaled uprob
+  frexp(psc, &e);  
+  anew[0] = ldexp(psc, -e);
+  for (j = 1; j < b; j++) {
+    anew[j] = anew[j - 1]*psc;
+  }
+  emax = e;
+
+  /* middle rows */
+  for (i = 1; i < nu - 1; i++) {
+    atmp = aold;                     // swap aold anew pointers
+    aold = anew;
+    anew = atmp;
+    psc  = uprob[i]/psum;
+    apow[0] = psc;
+    for (j = 1; j < b; j++) {
+      apow[j] = apow[j - 1]*psc;
+    }
+    rmax = 0;                       // row max
+    for (j = 0; j < b; j++) {
+      jmat = i + j + 1;             // icol in the nu x nmax 0-based matrix
+      sump = 0;
+      for (jj = 0; jj <= j; jj++) {  
+	// jmat becomes a row in bcoef {n \choose k} lower triangular matrix
+	sump += bcoef[(jj + 1)*ld + jmat]*apow[jj]*aold[j - jj];	
+      }
+      anew[j] = sump;
+      if (sump > rmax) {
+	rmax = sump;
+      }
+    }
+    frexp(rmax, &e);
+    for (j = 0; j < b; j++) {
+      anew[j] = ldexp(anew[j], -e);
+    }
+    emax += e;
+  }
+
+  /* last row: needed entries only */
+  psc = uprob[nu - 1]/psum;
+  apow[0] = psc;
+  for (j = 1; j < b; j++) {
+    apow[j] = apow[j - 1]*psc;
+  }
+  for (k = 0; k < nn; k++) {
+    if (icalc[k]) {
+      j = n[k] - nu;
+      sump = 0;
+      for (jj = 0; jj <= j; jj++) {
+	sump += bcoef[(jj + 1)*ld + n[k]]*apow[jj]*anew[j - jj];	
+      }
+      res[k] = exp(log(sump) + emax*M_LN2 + n[k]*log(psum));
+    }
+  }
+}
+
+/******************************************************************************/
+/*                                                                            */
 /*                  R-facing wrapper of general PuUn(U, n)                    */
 /*                                                                            */
 /******************************************************************************/
 
-SEXP PuUnR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rplog, SEXP Rlgam, SEXP Rlnum)
+SEXP PuUnR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rbcoef, SEXP Rld)
 {
-  int nu, nn, i, nmax, clgam, clnum, cplog, nprotect;
+  int nu, nn, i, nmax, ld, cbcoef, cld, nprotect;
   int *u1, *n;
-  double *prob, *plog, *uprob, *uplog, *lgam, *lnum, *res;
+  double *prob, *uprob, *bcoef, *res;
   SEXP Rres;
 
   nprotect = 0;
@@ -338,59 +471,49 @@ SEXP PuUnR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rplog, SEXP Rlgam, SEXP Rlnum)
   res  = REAL(Rres);
 
   uprob = (double *) R_alloc(nu, sizeof(double));
-  uplog = (double *) R_alloc(nu, sizeof(double));  
 
-  /* check if lgam, lnum, aflog need to be calculated */
-  clgam = is_missing(Rlgam);
-  clnum = is_missing(Rlnum);
-  cplog = is_missing(Rplog);
-
-  /* calculate lgam, lnum, plog if not provided */
-  if (clgam || clnum) {
-    nmax = -1;  // min to allocate nmax + 1
-    for (i = 0; i < nn; i++) {
-      if (nmax < n[i]) {
-	nmax = n[i];
-      }
+  /* check if bcoef needs to be calculated */
+  cbcoef = is_missing(Rbcoef);
+  cld    = is_missing(Rld);
+  
+  /* calculate bcoef if needed */
+  nmax = 0;
+  for (i = 0; i < nn; i++) {
+    if (nmax < n[i]) {
+      nmax = n[i];
     }
-  }
-  if (clgam) {
-    Rlgam = PROTECT(Rf_allocVector(REALSXP, nmax + 1)); nprotect++;
-    lgam = REAL(Rlgam);
-    for (i = 0; i < nmax + 1; i++) {
-      lgam[i] = lgamma(i + 1);
-    }
+  }  
+  if (cbcoef || cld) {
+    ld = nmax + 1;
+    Rbcoef = PROTECT(Rf_allocVector(REALSXP, ld*ld)); nprotect++;
+    bcoef = REAL(Rbcoef);    
+    pascal(ld, bcoef);
   } else {
-    Rlgam = PROTECT(Rf_coerceVector(Rlgam, REALSXP)); nprotect++;
-    lgam = REAL(Rlgam);
-  }
-  if (clnum) {
-    Rlnum = PROTECT(Rf_allocVector(REALSXP, nmax + 1)); nprotect++;
-    lnum = REAL(Rlnum);
-    for (i = 0; i < nmax + 1; i++) {
-      lnum[i] = log(i + 1);      
+    Rbcoef = PROTECT(Rf_coerceVector(Rbcoef, REALSXP)); nprotect++;
+    Rld    = PROTECT(Rf_coerceVector(Rld,    INTSXP));  nprotect++;    
+    bcoef = REAL(Rbcoef);
+    ld    = INTEGER(Rld)[0];  //*** alternatively, sqrt(Rf_length(Rbcoef))
+    if (ld < nmax + 1) {              
+      Rf_error("ld is too small");
     }
-  } else {
-    Rlnum = PROTECT(Rf_coerceVector(Rlnum, REALSXP)); nprotect++;
-    lnum = REAL(Rlnum);
   }
 
-  if (!cplog) {
-    Rplog = PROTECT(Rf_coerceVector(Rplog, REALSXP)); nprotect++;
-    plog = REAL(Rplog);
-  }
-
-  /* uprob, uplog */
+  /* uprob */
   for (i = 0; i < nu; i++) {
     uprob[i] = prob[u1[i] - 1];
-    if (cplog) {
-      uplog[i] = log(uprob[i]);
-    } else {
-      uplog[i] = plog[u1[i] - 1];
-    }
   }
 
-  PuUn(uprob, uplog, n, nu, nn, lgam, lnum, res);
+  /* check if any of uprob are 0 */
+  if (checkp0(uprob, nu)) {
+    for (i = 0; i < nn; i++) {
+      res[i] = 0;
+    }
+    Rf_warning("zeros in prob");
+    UNPROTECT(nprotect);
+    return Rres;
+  }
+
+  PuUn(uprob, n, nu, nn, bcoef, ld, res);
 
   UNPROTECT(nprotect);
   return Rres;
@@ -402,12 +525,11 @@ SEXP PuUnR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rplog, SEXP Rlgam, SEXP Rlnum)
 /*                                                                            */
 /******************************************************************************/
 
-SEXP PuieR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rplog)
+SEXP PuieR(SEXP Ru, SEXP Rn, SEXP Rprob)
 {
-  int nu, nn, i, j, cplog, ncalc, nprotect;
+  int nu, nn, i, j, ncalc, nprotect;
   int *u1, *n, *icalc;
-  double rlog;
-  double *prob, *plog, *uprob, *uplog, *res;
+  double *prob, *uprob, *res;
   SEXP Rres;
 
   nprotect = 0;
@@ -425,23 +547,21 @@ SEXP PuieR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rplog)
   res  = REAL(Rres);
 
   uprob = (double *) R_alloc(nu, sizeof(double));
-  uplog = (double *) R_alloc(nu, sizeof(double));
   icalc = (int *) R_alloc(nn, sizeof(int));
 
-  /* calculate plog if not provided */
-  cplog = is_missing(Rplog);
-  if (!cplog) {
-    Rplog = PROTECT(Rf_coerceVector(Rplog, REALSXP)); nprotect++;
-    plog = REAL(Rplog);
-  }
-  /* uprob, uplog */
+  /* uprob */
   for (i = 0; i < nu; i++) {
     uprob[i] = prob[u1[i] - 1];
-    if (cplog) {
-      uplog[i] = log(uprob[i]);
-    } else {
-      uplog[i] = plog[u1[i] - 1];
+  }
+
+  /* check if any of uprob are 0 */
+  if (checkp0(uprob, nu)) {
+    for (i = 0; i < nn; i++) {
+      res[i] = 0;
     }
+    Rf_warning("zeros in prob");    
+    UNPROTECT(nprotect);
+    return Rres;
   }
 
   /* special cases */
@@ -451,16 +571,13 @@ SEXP PuieR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rplog)
       res[  i] = 0;
       icalc[i] = 0;
     } else if (n[i] == nu) {
-      rlog = 0;
+      res[i] = 1;
       for (j = 0; j < nu; j++) {
-	rlog += uplog[j];
+	res[i] *= uprob[j]*(j + 1);
       }
-      rlog += lgamma(nu + 1);  // lgam[nu]
-      res[  i] = exp(rlog);
       icalc[i] = 0;
     } else if (nu == 1) {
-      rlog = (*uplog)*n[i];
-      res[  i] = exp(rlog);
+      res[i] = pow(uprob[0], n[i]);
       icalc[i] = 0;
     } else if (nu == 0) {  // optional here; exception: nu == 0 && n == 0; above 
       res[  i] = 0;
@@ -550,12 +667,23 @@ SEXP PumsR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rplog, SEXP Rlgam, SEXP Rlnum)
     plog = REAL(Rplog);
   }
 
-  /* uprob, uplog */
+  /* uplog */
   for (i = 0; i < nu; i++) {
     if (cplog) {
       uplog[i] = log(prob[u1[i] - 1]);
     } else {
       uplog[i] = plog[u1[i] - 1];
+    }
+  }
+  /* check if any of uprob are 0 */
+  for (i = 0; i < nu; i++) {
+    if (uplog[i] == R_NegInf) {
+      for (j = 0; j < nn; j++) {
+	res[j] = 0;
+      }
+      Rf_warning("zeros in prob");      
+      UNPROTECT(nprotect);
+      return Rres;
     }
   }
 
@@ -595,4 +723,266 @@ SEXP PumsR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rplog, SEXP Rlgam, SEXP Rlnum)
   UNPROTECT(nprotect);
   return Rres;
 }
+
+/******************************************************************************/
+/*                                                                            */
+/*                     R-facing wrapper of Pugf0(U, n)                        */
+/*                                                                            */
+/******************************************************************************/
+
+SEXP Pugf0R(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rplog, SEXP Rlgam)
+{
+  int nu, nn, i, j, nmax, clgam, cplog, ncalc, nprotect;
+  int *u1, *n, *icalc;
+  double rlog;
+  double *prob, *plog, *uplog, *lgam, *res;
+  SEXP Rres;
+
+  nprotect = 0;
+  Ru    = PROTECT(Rf_coerceVector(Ru,    INTSXP));  nprotect++;
+  Rn    = PROTECT(Rf_coerceVector(Rn,    INTSXP));  nprotect++;
+  Rprob = PROTECT(Rf_coerceVector(Rprob, REALSXP)); nprotect++;
+
+  u1   = INTEGER(Ru);            // 1-based
+  n    = INTEGER(Rn);
+  prob = REAL(Rprob);
+  nu   = Rf_length(Ru);
+  nn   = Rf_length(Rn);
+
+  Rres = PROTECT(Rf_allocVector(REALSXP, nn)); nprotect++; 
+  res  = REAL(Rres);
+
+  uplog = (double *) R_alloc(nu, sizeof(double));
+  icalc = (int *) R_alloc(nn, sizeof(int));
+
+  nmax = -1;  // min to allocate nmax + 1
+  for (i = 0; i < nn; i++) {
+    if (nmax < n[i]) {
+      nmax = n[i];
+    }
+  }  
+
+  /* check if lgam, lnum, aflog need to be calculated */
+  clgam = is_missing(Rlgam);
+  cplog = is_missing(Rplog);
+
+  /* calculate lgam, lnum, plog if not provided */
+  if (clgam) {
+    Rlgam = PROTECT(Rf_allocVector(REALSXP, nmax + 1)); nprotect++;
+    lgam = REAL(Rlgam);
+    for (i = 0; i < nmax + 1; i++) {
+      lgam[i] = lgamma(i + 1);
+    }
+  } else {
+    Rlgam = PROTECT(Rf_coerceVector(Rlgam, REALSXP)); nprotect++;
+    lgam = REAL(Rlgam);
+  }
+  if (!cplog) {
+    Rplog = PROTECT(Rf_coerceVector(Rplog, REALSXP)); nprotect++;
+    plog = REAL(Rplog);
+  }
+
+  /* uplog */
+  for (i = 0; i < nu; i++) {
+    if (cplog) {
+      uplog[i] = log(prob[u1[i] - 1]);
+    } else {
+      uplog[i] = plog[u1[i] - 1];
+    }
+  }
+  /* check if any of uprob are 0 */
+  for (i = 0; i < nu; i++) {
+    if (uplog[i] == R_NegInf) {
+      for (j = 0; j < nn; j++) {
+	res[j] = 0;
+      }
+      Rf_warning("zeros in prob");      
+      UNPROTECT(nprotect);
+      return Rres;
+    }
+  }
+
+  /* special cases */ 
+  ncalc = 0;
+  for (i = 0; i < nn; i++) {
+    if (n[i] < nu) {
+      res[  i] = 0;
+      icalc[i] = 0;
+    } else if (n[i] == nu) {
+      rlog = 0;
+      for (j = 0; j < nu; j++) {
+	rlog += uplog[j];
+      }
+      rlog += lgam[nu];
+      res[  i] = exp(rlog);
+      icalc[i] = 0;
+    } else if (nu == 1) {
+      rlog = (*uplog)*n[i];
+      res[  i] = exp(rlog);
+      icalc[i] = 0;
+    } else if (nu == 0) {  // exception: nu == 0 && n == 0; above 
+      res[  i] = 0;
+      icalc[i] = 0;
+    } else {
+      icalc[i] = 1;
+      ncalc++;
+    }
+  }
+  if (ncalc == 0) {
+    UNPROTECT(nprotect);
+    return Rres;
+  }
+
+  Pugf0(uplog, n, nu, nn, nmax, lgam, icalc, res);
+
+  UNPROTECT(nprotect);
+  return Rres;
+}
+
+/******************************************************************************/
+/*                                                                            */
+/*                      R-facing wrapper of Pugf(U, n)                        */
+/*                                                                            */
+/******************************************************************************/
+
+SEXP PugfR(SEXP Ru, SEXP Rn, SEXP Rprob, SEXP Rbcoef, SEXP Rld)
+{
+  int nu, nn, ld, i, j, nmax, cbcoef, cld, ncalc, nprotect;
+  int *u1, *n, *icalc;
+  double *prob, *uprob, *bcoef, *res;
+  SEXP Rres;
+
+  nprotect = 0;
+  Ru    = PROTECT(Rf_coerceVector(Ru,    INTSXP));  nprotect++;
+  Rn    = PROTECT(Rf_coerceVector(Rn,    INTSXP));  nprotect++;
+  Rprob = PROTECT(Rf_coerceVector(Rprob, REALSXP)); nprotect++;
+
+  u1   = INTEGER(Ru);            // 1-based
+  n    = INTEGER(Rn);
+  prob = REAL(Rprob);
+  nu   = Rf_length(Ru);
+  nn   = Rf_length(Rn);
+
+  Rres = PROTECT(Rf_allocVector(REALSXP, nn)); nprotect++; 
+  res  = REAL(Rres);
+
+  uprob = (double *) R_alloc(nu, sizeof(double));
+  icalc = (int *) R_alloc(nn, sizeof(int));
+
+  nmax = 0;  // min to allocate nmax + 1
+  for (i = 0; i < nn; i++) {
+    if (nmax < n[i]) {
+      nmax = n[i];
+    }
+  }
+
+  /* check if bcoef needs to be calculated */
+  cbcoef = is_missing(Rbcoef);
+  cld    = is_missing(Rld);
+
+  /* calculate bcoef if not provided or ld is missing */
+  if (cbcoef || cld) {
+    ld = nmax + 1;
+    Rbcoef = PROTECT(Rf_allocVector(REALSXP, ld*ld)); nprotect++;
+    bcoef = REAL(Rbcoef);    
+    pascal(ld, bcoef);
+  } else {
+    Rbcoef = PROTECT(Rf_coerceVector(Rbcoef, REALSXP)); nprotect++;
+    Rld    = PROTECT(Rf_coerceVector(Rld,    INTSXP));  nprotect++;    
+    bcoef = REAL(Rbcoef);
+    ld    = INTEGER(Rld)[0];
+    if (ld < nmax + 1) {
+      Rf_error("ld is too small");
+    }
+  }
+
+  /* uprob */
+  for (i = 0; i < nu; i++) {
+    uprob[i] = prob[u1[i] - 1];
+  }
+
+  /* check if any of uprob are 0 */
+  if (checkp0(uprob, nu)) {
+    for (i = 0; i < nn; i++) {
+      res[i] = 0;
+    }
+    Rf_warning("zeros in prob");    
+    UNPROTECT(nprotect);
+    return Rres;
+  }
+
+  /* special cases */ 
+  ncalc = 0;
+  for (i = 0; i < nn; i++) {
+    if (n[i] < nu) {
+      res[  i] = 0;
+      icalc[i] = 0;
+    } else if (n[i] == nu) {
+      res[i] = 1;
+      for (j = 0; j < nu; j++) {
+	res[i] *= uprob[j]*(j + 1);
+      }
+      icalc[i] = 0;
+    } else if (nu == 1) {
+      res[i] = pow(uprob[0], n[i]);
+      icalc[i] = 0;
+    } else if (nu == 0) {  // exception: nu == 0 && n == 0; above 
+      res[  i] = 0;
+      icalc[i] = 0;
+    } else {
+      icalc[i] = 1;
+      ncalc++;
+    }
+  }
+  if (ncalc == 0) {
+    UNPROTECT(nprotect);
+    return Rres;
+  }
+
+  Pugf(uprob, n, nu, nn, nmax, bcoef, ld, icalc, res);
+
+  UNPROTECT(nprotect);
+  return Rres;
+}
+
+/******************************************************************************/
+/*                                                                            */
+/*                       R-facing wrapper of pascal(n)                        */
+/*                                                                            */
+/******************************************************************************/
+
+SEXP pascalR(SEXP Rn)
+{
+  int n, ld;
+  double *bcoef;
+  SEXP Rbcoef;
+
+  Rn = PROTECT(Rf_coerceVector(Rn, INTSXP));
+  n = INTEGER(Rn)[0];
+
+  ld = n + 1;
+  
+  Rbcoef = PROTECT(Rf_allocVector(REALSXP, ld*ld));
+  bcoef = REAL(Rbcoef);
+
+  pascal(ld, bcoef);
+
+  UNPROTECT(2);
+  return Rbcoef;
+}
+
+//*** temp, |U| + 1 = n, log scale
+/*
+    } else if (n[i] == nu + 1) {
+      rlog = 0;
+      psum = 0;
+      for (j = 0; j < nu; j++) {
+	rlog += uplog[j];
+	psum += uprob[j];
+      }
+      res[i] = exp(rlog + log(psum) + lgamma(n[i] + 1) - M_LN2);      
+      icalc[i] = 0;
+      }
+*/
+
 

@@ -1,0 +1,33 @@
+citHeader("To cite asterTES in publications, please use:")
+
+bibentry(
+  bibtype = "Article",
+  key     = "asterTES",
+  title   = "Classification of outcomes in antimalarial therapeutic efficacy studies with Aster",
+  author  = c(
+    person("Inna", "Gerlovina"),
+    person("Sophie", "Berube"),
+    person("Jessica", "Briggs"),
+    person("Kathryn", "Murie"),
+    person("Maxwell", "Murphy"),
+    person("Amy", "Wesolowski"),
+    person("Bryan", "Greenhouse")
+  ),
+  journal = "Antimicrobial agents and chemotherapy",
+  year    = "2026",
+  volume  = "70",
+  number  = "5",
+  pages   = "e01411--25",
+  doi     = "10.1128/aac.01411-25"
+)
+
+bibentry(
+  bibtype = "Manual",
+  key     = "asterTESpackage",
+  header  = "To cite the version of the package you used, please add:",
+  title   = "asterTES: Recurrence classification and failure rate estimation of TES",
+  author  = person("Inna", "Gerlovina"),
+  year    = "2026",
+  note    = paste("R package version", meta$Version),
+  url     = "https://github.com/EPPIcenter/asterTES"
+)

@@ -28,13 +28,18 @@
 #' @examples
 #'
 #' @export
-
+#'
 asterKM <- function(dsmp, dfppl, dfsmp, coi, afreq, rbg = 0, pprior = 0.5,
                     update_est = TRUE, pfalse = 1e-3, iminor =  c(1, 1)) {
+  if (any0uprob(afreq, dsmp)) {
+    stop("zero allele frequencies for present alleles")
+  }
+
   aflog <- lapply(afreq, log)
   nmax  <- max(sapply(afreq, length), coi) + 1
   lgam  <- lgamma(1:nmax)
   lnum  <- log(1:nmax)
+  bcoef <- pascal(nmax - 1)
 
   dfppl[c("recrud", "logA0", "logA1")] <- NA
   irecur <- which(dfppl$outcome == 1)
@@ -43,7 +48,7 @@ asterKM <- function(dsmp, dfppl, dfsmp, coi, afreq, rbg = 0, pprior = 0.5,
     ismp <- which(dfsmp$id == id)
     a0a1 <- A0A1(dsmp[[ismp[1]]], dsmp[[ismp[2]]], coi[ismp[1]], coi[ismp[2]],
                  afreq, dfsmp$pdet[ismp[1]], dfsmp$pdet[ismp[2]], rbg, pfalse,
-                 iminor, aflog, lgam, lnum)
+                 iminor, aflog, lgam, lnum, bcoef, nmax)
     dfppl$recrud[i] <- a0a1[[1]]
     dfppl$logA0[i]  <- a0a1[[2]][1]
     dfppl$logA1[i]  <- a0a1[[2]][2]
@@ -88,4 +93,17 @@ Ppost <- function(a0, a1, pprior) {
   amax <- pmax(a1t, a0t1)
   denom <- amax + log(exp(a1t - amax) + exp(a0t1 - amax))
   return(exp(a1t - denom))
+}
+
+any0uprob <- function(afreq, dsmp) {
+  i0 <- unlist(afreq) == 0
+  if (any(i0)) {
+    naf  <- length(i0)
+    dmat <- matrix(unlist(dsmp), naf)
+    asum <- .rowSums(dmat, naf, length(dsmp))
+    if (any(asum[i0] > 0)) {
+      return(TRUE)
+    }
+  }
+  return(FALSE)
 }
